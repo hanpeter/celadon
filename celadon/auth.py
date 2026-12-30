@@ -1,7 +1,7 @@
-import hashlib
 import logging
 import os
 import functools
+import secrets
 from flask import Blueprint, session, redirect, url_for, abort, current_app, send_from_directory, request, jsonify
 from authlib.integrations.flask_client import OAuth
 
@@ -60,7 +60,8 @@ def google_callback():
         logger.warning('Login attempt by unrecognized email: %s', email)
         abort(403)
 
-    session.sid = hashlib.sha256(email.encode()).hexdigest()
+    current_app.app.discard_sessions(session.sid)
+    session.sid = secrets.token_urlsafe(32)
     session.permanent = True
     session['user_email'] = email
     session['user_name'] = userinfo.get('name', '')

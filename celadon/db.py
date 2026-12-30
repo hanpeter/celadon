@@ -181,3 +181,9 @@ class Database:
         with self._pool.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute('DELETE FROM sessions WHERE id = %s', [sid])
+
+    def discard_sessions(self, sid):
+        """Delete the given session and every expired one."""
+        with self._pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute('DELETE FROM sessions WHERE id = %s OR expiry <= NOW()', [sid])

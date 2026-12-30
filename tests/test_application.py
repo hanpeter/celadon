@@ -235,3 +235,8 @@ class TestSale:
         with pytest.raises(NotFound, match='Sale 99 not found'):
             app_instance.delete_sale(99)
         mock_db.delete_sale.assert_not_called()
+
+
+def test_discard_sessions_delegates_to_database(mock_db, app_instance):
+    app_instance.discard_sessions('old-sid')
+    mock_db.discard_sessions.assert_called_once_with('old-sid')

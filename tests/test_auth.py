@@ -173,13 +173,14 @@ class TestGoogleCallback:
                     r = client.get('/auth/google/callback')
             assert r.status_code == 302
             assert r.headers['Location'] == '/'
-            # Verify session was saved with hashed email as sid and permanent flag
-            expected_sid = hashlib.sha256(b'user@gmail.com').hexdigest()
+            # Verify session was saved under an unguessable sid with the permanent flag
             upsert_call = server_module.server.session_interface._db.upsert_session
             upsert_call.assert_called_once()
             saved_sid = upsert_call.call_args[0][0]
             saved_data = upsert_call.call_args[0][1]
-            assert saved_sid == expected_sid
+            assert saved_sid != hashlib.sha256(b'user@gmail.com').hexdigest()
+            assert len(saved_sid) >= 43
+            mock_app.discard_sessions.assert_called_once()
             import pickle
             session_data = pickle.loads(saved_data)
             assert session_data['user_email'] == 'user@gmail.com'
@@ -210,6 +211,73 @@ class TestGoogleCallback:
                 with patch('celadon.server.server.app', mock_app):
                     r = client.get('/auth/google/callback')
         assert r.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Session IDs
+# ---------------------------------------------------------------------------
+
+class _SessionStore:
+    """In-memory stand-in for the sessions table."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def get_session(self, sid):
+        return self.rows.get(sid)
+
+    def upsert_session(self, sid, data, expiry):
+        self.rows[sid] = data
+
+    def delete_session(self, sid):
+        self.rows.pop(sid, None)
+
+    discard_sessions = delete_session
+
+
+class TestSessionIds:
+    @pytest.fixture
+    def store(self, mock_app):
+        store = _SessionStore()
+        mock_app.get_user_by_email.return_value = _make_user()
+        mock_app.discard_sessions.side_effect = store.discard_sessions
+        server_module.server.session_interface._db = store
+        token = {'userinfo': {'email': 'user@gmail.com', 'name': 'Test User'}}
+        with patch('celadon.auth.oauth.google.authorize_access_token', return_value=token), \
+                patch('celadon.server.server.app', mock_app):
+            yield store
+
+    def _sign_in(self):
+        client = server_module.server.test_client()
+        client.get('/auth/google/callback')
+        return client, client.get_cookie('session').value
+
+    def test_each_sign_in_gets_its_own_row(self, store):
+        _, first = self._sign_in()
+        _, second = self._sign_in()
+        assert first != second
+        assert set(store.rows) == {first, second}
+
+    def test_email_hash_cookie_is_rejected(self, store):
+        self._sign_in()
+        client = server_module.server.test_client()
+        client.set_cookie('session', hashlib.sha256(b'user@gmail.com').hexdigest())
+        r = client.get('/')
+        assert r.status_code == 302
+        assert '/login' in r.headers['Location']
+
+    def test_logout_ends_only_its_own_session(self, store):
+        first_client, _ = self._sign_in()
+        _, second = self._sign_in()
+        first_client.get('/logout')
+        assert set(store.rows) == {second}
+
+    def test_signing_in_again_replaces_that_browsers_session(self, store):
+        client, first = self._sign_in()
+        client.get('/auth/google/callback')
+        second = client.get_cookie('session').value
+        assert second != first
+        assert set(store.rows) == {second}
 
 
 # ---------------------------------------------------------------------------

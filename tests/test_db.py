@@ -344,6 +344,14 @@ class TestSession:
             'DELETE FROM sessions WHERE id = %s', ['test-sid']
         )
 
+    def test_discard_sessions(self, db_instance, mock_conn):
+        cur = _make_cursor()
+        mock_conn.cursor.return_value = cur
+        db_instance.discard_sessions('test-sid')
+        cur.execute.assert_called_once_with(
+            'DELETE FROM sessions WHERE id = %s OR expiry <= NOW()', ['test-sid']
+        )
+
 
 class TestTransaction:
     def test_transaction_yields_connection(self, db_instance, mock_pool, mock_conn):

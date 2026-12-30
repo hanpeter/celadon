@@ -100,3 +100,6 @@ class Application:
     # class if auth logic grows (e.g. roles, permissions, audit logging).
     def get_user_by_email(self, email) -> User | None:
         return self._database.get_user_by_email(email)
+
+    def discard_sessions(self, sid) -> None:
+        self._database.discard_sessions(sid)
